@@ -1,0 +1,163 @@
+Does the lowest-charge rule survive a cost model shaped like a real network?
+
+Registered run for designs/design_interconnect_cost_EN.md of 28 November 2026
+with its addendum 1 and addendum 2 of the same day. Nothing here decides
+anything those files left open; the models, the grid, the rule, the gates and
+the verdict machinery are all fixed there.
+
+    python3 interconnect_cost.py --gates     the verification gates
+    python3 interconnect_cost.py --run       the registered run
+    python3 interconnect_cost.py --report    verdicts from the store
+    python3 interconnect_cost.py            gates, then run, then report
+
+What is being tested. addendum 2 of design_hypercube_global_qubits_EN.md proved
+that on a hypercube with declared hop costs the cost of a global set is
+separable, so the lowest-degree rule is exactly optimal and there is nothing to
+search. That proof is about one network. These four models are shaped like
+networks that exist, and the question is whether the structure of the result
+survives the step.
+
+Cost models, in units of 2^(n-2) amplitude-hops. ch(v) is the M1 charge of
+qubit v: twice its rotation count, plus its CNOT-target count, plus the number
+of exchange gates touching it. P(S) is the number of exchange gates with both
+qubits in S. q(a,b) counts charging gates acting on exactly the pair {a,b}.
+
+    M1  reference, the hypercube hop model
+        cost(S) = sum of ch(v) over v in S                             separable
+
+    M2  uniform bandwidth: volume charged, distance not, so a two-global
+        exchange pays once rather than twice (addendum 1 section 2)
+        cost(S) = sum of ch(v) - P(S)                               NOT separable
+
+    M3  two tiers, k = 2 intra-node slots, one weighted hop per dimension, the
+        slot assignment taken as the scheduler's minimum (addendum 1 section 3)
+        cost(S) = W * sum ch(v) - (W-1) * (sum of the k largest ch in S)
+                                                                      separable
+
+    M4  M3 with a fusion credit for a charging gate whose both qubits sit in
+        intra-node slots (addendum 1 section 4)
+        cost(S) = W * sum ch(v)
+                  - max over pairs {a,b} in S of
+                    [ (W-1)*(ch(a)+ch(b)) + lambda*q(a,b) ]        NOT separable
+
+Ground truth is exhaustive enumeration of every subset, never a heuristic.
+Rule D, the ambiguity report and the relabelling gate are in section 5 of the
+note; the degeneracy rule is addendum 1 section 5. Verdicts follow
+design_resolution_limit_EN.md with a granularity of one unit and a floor of
+five units, and `not evaluable` is kept strictly apart from `unresolved`.
+
+Run from the calculations/ directory of the repository.
+
+Ramon Schweiss, QWeb (c) Research, 28 November 2026.
+
+1 - The grid, and what fell out of it
+------------------------------------------------------------------------------
+  model             cells  degenerate  ambiguous  measured  amb share
+  M1                  396         108        249        39       0.86  OVER THE BAR
+  M2                  396         108        231        57       0.80  OVER THE BAR
+  M3_W4               396         108        249        39       0.86  OVER THE BAR
+  M3_W10              396         108        249        39       0.86  OVER THE BAR
+  M3_W25              396         108        249        39       0.86  OVER THE BAR
+  M4_W4_l0.25         396         101        238        57       0.81  OVER THE BAR
+  M4_W4_l0.5          396         101        238        57       0.81  OVER THE BAR
+  M4_W10_l0.25        396         101        238        57       0.81  OVER THE BAR
+  M4_W10_l0.5         396         101        238        57       0.81  OVER THE BAR
+  M4_W25_l0.25        396         101        238        57       0.81  OVER THE BAR
+  M4_W25_l0.5         396         101        238        57       0.81  OVER THE BAR
+
+  Why a cell was ambiguous:
+     1688  rule D: every minimum-charge subset ties on the cost, so the tie-break has nothing to choose between
+      967  rule D: several but not all minimum-charge subsets tie at the cheapest cost
+
+  The bar of section 5, per model and per size (one cell in five, 0.20):
+    model                    n=16         n=20         n=24
+    M1                  78/96  !!    84/96  !!    87/96  !!
+    M2                  69/96  !!    78/96  !!    84/96  !!
+    M3_W4               78/96  !!    84/96  !!    87/96  !!
+    M3_W10              78/96  !!    84/96  !!    87/96  !!
+    M3_W25              78/96  !!    84/96  !!    87/96  !!
+    M4_W4_l0.25         72/98  !!    79/98  !!    87/99  !!
+    M4_W4_l0.5          72/98  !!    79/98  !!    87/99  !!
+    M4_W10_l0.25        72/98  !!    79/98  !!    87/99  !!
+    M4_W10_l0.5         72/98  !!    79/98  !!    87/99  !!
+    M4_W25_l0.25        72/98  !!    79/98  !!    87/99  !!
+    M4_W25_l0.5         72/98  !!    79/98  !!    87/99  !!
+    '!!' marks a size the registered bar reports NOT EVALUABLE.
+
+  Which families were degenerate, by model group:
+    qft        M1 9/9   M2 9/9   M3_W4 9/9   M4_W4_l0.25 9/9
+    qaoa       M1 90/90   M2 90/90   M3_W4 90/90   M4_W4_l0.25 90/90
+    hea-cnot   M1 9/9   M2 9/9   M3_W4 9/9   M4_W4_l0.25 2/9
+    adder      M1 0/9   M2 0/9   M3_W4 0/9   M4_W4_l0.25 0/9
+    cnot-pub   M1 0/189   M2 0/189   M3_W4 0/189   M4_W4_l0.25 0/189
+    random     M1 0/90   M2 0/90   M3_W4 0/90   M4_W4_l0.25 0/90
+
+
+2 - H1: is the rule exactly optimal under M3?
+------------------------------------------------------------------------------
+  model               n  cells  rule optimal  misses  worst loss  H1
+  M3_W4              16      -             -       -           -  not evaluable (section 5 bar)
+  M3_W4              20      -             -       -           -  not evaluable (section 5 bar)
+  M3_W4              24      -             -       -           -  not evaluable (section 5 bar)
+  M3_W10             16      -             -       -           -  not evaluable (section 5 bar)
+  M3_W10             20      -             -       -           -  not evaluable (section 5 bar)
+  M3_W10             24      -             -       -           -  not evaluable (section 5 bar)
+  M3_W25             16      -             -       -           -  not evaluable (section 5 bar)
+  M3_W25             20      -             -       -           -  not evaluable (section 5 bar)
+  M3_W25             24      -             -       -           -  not evaluable (section 5 bar)
+
+  H1: not evaluable anywhere
+
+
+3 - H2: does M2 break the rule in the exchange group?
+------------------------------------------------------------------------------
+     n  cells  misses  median loss    mean         95% interval        verdict
+    16      -       -            -       -                    -  not evaluable  section 5 bar
+    20      -       -            -       -                    -  not evaluable  section 5 bar
+    24      -       -            -       -                    -  not evaluable  section 5 bar
+
+
+4 - H3: does M4 break the rule in the separable group?
+------------------------------------------------------------------------------
+  model                   n  cells  misses  median loss        verdict
+  M4_W4_l0.25            16      -       -            -  not evaluable  section 5 bar
+  M4_W4_l0.25            20      -       -            -  not evaluable  section 5 bar
+  M4_W4_l0.25            24      -       -            -  not evaluable  section 5 bar
+  M4_W4_l0.5             16      -       -            -  not evaluable  section 5 bar
+  M4_W4_l0.5             20      -       -            -  not evaluable  section 5 bar
+  M4_W4_l0.5             24      -       -            -  not evaluable  section 5 bar
+  M4_W10_l0.25           16      -       -            -  not evaluable  section 5 bar
+  M4_W10_l0.25           20      -       -            -  not evaluable  section 5 bar
+  M4_W10_l0.25           24      -       -            -  not evaluable  section 5 bar
+  M4_W10_l0.5            16      -       -            -  not evaluable  section 5 bar
+  M4_W10_l0.5            20      -       -            -  not evaluable  section 5 bar
+  M4_W10_l0.5            24      -       -            -  not evaluable  section 5 bar
+  M4_W25_l0.25           16      -       -            -  not evaluable  section 5 bar
+  M4_W25_l0.25           20      -       -            -  not evaluable  section 5 bar
+  M4_W25_l0.25           24      -       -            -  not evaluable  section 5 bar
+  M4_W25_l0.5            16      -       -            -  not evaluable  section 5 bar
+  M4_W25_l0.5            20      -       -            -  not evaluable  section 5 bar
+  M4_W25_l0.5            24      -       -            -  not evaluable  section 5 bar
+
+
+5 - H4: does the rule's advantage over a random choice grow with g?
+------------------------------------------------------------------------------
+  model                     g=4          g=8         g=12   H4
+  M1                          -            -            -   not evaluable
+  M2                          -            -            -   not evaluable
+  M3_W10                      -            -            -   not evaluable
+  M4_W10_l0.5                 -            -            -   not evaluable
+
+
+6 - What this run does not show
+------------------------------------------------------------------------------
+  Every figure above is a figure about a model, not about a machine.
+  There is no contention here, no overlap of communication with
+  computation, no byte-level state encoding, one topology family per
+  model and no routing. What can be settled here is whether the
+  structure of the published result - separability, and with it the
+  exact optimality of a charge rule - survives the step away from the
+  hypercube. Whether the rule saves wall-clock time on 4096 nodes
+  cannot be settled here and is not claimed.
+  If H1 holds and a breaker fails, the reading is not that the rule
+  works on real machines. It is that no model examined here broke it.
