@@ -81,7 +81,7 @@ PAYS = ["nothing — there is no boundary",
         "amplitudes across a boundary"]
 DECIDES = ["nothing to decide",
            "where the correlations are",
-           "the circuit's degree sequence"]
+           "the circuit’s degree sequence"]
 SAY = ["—", "yes", "no"]
 
 
