@@ -1,0 +1,12 @@
+H2 re-read, sampling unit = circuit instance
+model M2, exchange group, optimistic loss, B = 2000, seed = 0
+
+   n  units  cells  failing   mean   95% interval      empty resamples
+  16     10     30       10   1.60   [+1.25, +2.20]    0
+  20     10     30       16   1.56   [+1.24, +1.88]    0
+  24     10     30        8   1.12   [+1.00, +1.50]    0
+
+Stability over seeds 1 to 10, the declared run being seed 0:
+  n = 16   lower +1.20 to +1.23   upper +2.14 to +2.22
+  n = 20   lower +1.24 to +1.26   upper +1.89 to +1.94
+  n = 24   lower +1.00 to +1.00   upper +1.43 to +1.50
