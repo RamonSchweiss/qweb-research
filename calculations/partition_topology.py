@@ -89,9 +89,29 @@ DEPTH = 48          # tief genug, dass kaum eine Partition die Schaltung ueberle
                     # und die Messung damit nicht an der Laenge haengt
 
 # ----------------------------------------------------------------- Simulation
+_SIGN_CACHE = {}
+def _sign(n, a):
+    """Vorzeichen (+1/-1) des Qubits a ueber alle Basiszustaende, je n gecacht.
+
+    Haengt nur von n und a ab, nicht vom Zustand und nicht von der Schicht.
+    Die fruehere Fassung baute dafuer bei jedem Aufruf np.indices([2]*n) neu,
+    also n Felder zu 2**n Eintraegen, von denen zwei gebraucht wurden.
+    """
+    k = (n, a)
+    if k not in _SIGN_CACHE:
+        bit = (np.arange(2**n) >> (n - 1 - a)) & 1
+        _SIGN_CACHE[k] = 1.0 - 2.0 * bit.astype(np.float64)
+    return _SIGN_CACHE[k]
+
 def zz(psi, a, b, g, n):
-    idx = np.indices([2] * n)
-    return (psi.reshape([2]*n) * np.exp(-1j*g*(1-2*idx[a])*(1-2*idx[b]))).reshape(-1)
+    """Identisch zur frueheren Fassung, bitgenau geprueft - nur schneller.
+
+    exp(-i g s_a s_b) mit s = +-1 nimmt genau zwei Werte an, laesst sich also
+    als cos(g) - i sin(g) s schreiben und braucht weder Umformung in die
+    [2]*n-Gestalt noch eine Exponentialfunktion ueber 2**n Eintraegen.
+    """
+    s = _sign(n, a) * _sign(n, b)
+    return psi * (np.cos(g) - 1j*np.sin(g)*s)
 
 def rx(psi, a, beta, n):
     c, s = np.cos(beta), -1j*np.sin(beta)
