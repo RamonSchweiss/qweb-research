@@ -72,7 +72,7 @@ Caveats  : two circuit families, one gate-time model, one tolerance, greedy edge
 Needs    : numpy, scipy, scikit-learn
 Runtime  : five to fifteen minutes, depending on the machine.
 """
-import numpy as np, itertools, time, zlib
+import numpy as np, itertools, math, time, zlib
 from scipy.sparse.csgraph import connected_components, shortest_path
 from scipy.stats import spearmanr
 from sklearn.linear_model import Ridge
@@ -266,15 +266,33 @@ def make_graph(name, n, m, seed):
 
 # ------------------------------------------- Partitionen als Matrixprodukt
 _PART_CACHE = {}
-def partitions(n):
-    """Alle ausgewogenen Zweiteilungen als 0/1-Matrix, Knoten 0 stets in Teil 0."""
+def partitions(n, chunk=1 << 16):
+    """Alle ausgewogenen Zweiteilungen als 0/1-Matrix, Knoten 0 stets in Teil 0.
+
+    Das Feld wird vorab angelegt und blockweise gefuellt. Die vorige Fassung
+    sammelte erst K einzelne Zeilen in einer Python-Liste und kopierte sie
+    danach ins Feld; die Spitze lag dadurch beim 3,4-fachen des Ergebnisses
+    (gemessen bei n = 24: 0,82 GB fuer ein Feld von 0,24 GB). Bei n = 30 waeren
+    das rund 59 GB fuer ein Feld von 17,3 GB gewesen - mehr als der ganze
+    uebrige Lauf braucht.
+
+    Reihenfolge und Werte sind unveraendert: itertools.combinations liefert
+    dieselbe Folge, nur wird sie jetzt direkt an ihren Platz geschrieben.
+    """
     if n not in _PART_CACHE:
-        rows = []
-        for sel in itertools.combinations(range(1, n), n//2 - 1):
-            v = np.ones(n); v[0] = 0
-            for i in sel: v[i] = 0
-            rows.append(v)
-        _PART_CACHE[n] = np.array(rows)          # (K, n), Eintrag 1 = Teil B
+        m = n//2 - 1
+        K = math.comb(n - 1, m)
+        S = np.ones((K, n))                      # (K, n), Eintrag 1 = Teil B
+        S[:, 0] = 0
+        flat = itertools.chain.from_iterable(
+            itertools.combinations(range(1, n), m))
+        r = 0
+        while r < K:
+            k = min(chunk, K - r)
+            cols = np.fromiter(flat, dtype=np.intp, count=k*m)
+            S[np.repeat(np.arange(r, r + k), m), cols] = 0
+            r += k
+        _PART_CACHE[n] = S
     return _PART_CACHE[n]
 
 def cut_costs(W, S, block=1 << 20):
