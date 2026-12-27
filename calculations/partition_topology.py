@@ -278,11 +278,16 @@ def partitions(n, chunk=1 << 16):
 
     Reihenfolge und Werte sind unveraendert: itertools.combinations liefert
     dieselbe Folge, nur wird sie jetzt direkt an ihren Platz geschrieben.
+
+    Gespeichert als int8. Die Eintraege sind null und eins; als float64 waren
+    das acht Byte fuer ein Bit und bei n = 30 siebzehn der vierunddreissig
+    Gigabyte des ganzen Laufs. cut_costs wandelt den Block, den es gerade
+    braucht, und null und eins sind in float64 exakt darstellbar.
     """
     if n not in _PART_CACHE:
         m = n//2 - 1
         K = math.comb(n - 1, m)
-        S = np.ones((K, n))                      # (K, n), Eintrag 1 = Teil B
+        S = np.ones((K, n), dtype=np.int8)        # (K, n), Eintrag 1 = Teil B
         S[:, 0] = 0
         flat = itertools.chain.from_iterable(
             itertools.combinations(range(1, n), m))
@@ -295,17 +300,20 @@ def partitions(n, chunk=1 << 16):
         _PART_CACHE[n] = S
     return _PART_CACHE[n]
 
-def cut_costs(W, S, block=1 << 20):
+def cut_costs(W, S, block=1 << 18):
     """Schnittkosten aller Partitionen: sum_ab W[a,b] s_a (1-s_b).
 
     Blockweise statt auf einmal. Die fruehere Fassung bildete S @ W und 1.0 - S
     in voller Groesse, also zweimal so viel wie S selbst - bei n = 30 rund 35 GB
     an Zwischenergebnissen fuer ein Ergebnis von 0,6 GB. Das Ergebnis ist
     bitgleich, weil jede Zeile unabhaengig von den anderen gerechnet wird.
+
+    S liegt als int8 vor und wird blockweise nach float64 gewandelt. Die
+    Umwandlung ist exakt, null und eins sind in beiden Formaten dieselbe Zahl.
     """
     out = np.empty(len(S))
     for i in range(0, len(S), block):
-        s = S[i:i + block]
+        s = S[i:i + block].astype(np.float64)
         out[i:i + block] = ((s @ W) * (1.0 - s)).sum(1)
     return out
 
