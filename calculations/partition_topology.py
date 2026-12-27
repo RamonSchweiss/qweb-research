@@ -89,34 +89,54 @@ DEPTH = 48          # tief genug, dass kaum eine Partition die Schaltung ueberle
                     # und die Messung damit nicht an der Laenge haengt
 
 # ----------------------------------------------------------------- Simulation
-_SIGN_CACHE = {}
-def _sign(n, a):
-    """Vorzeichen (+1/-1) des Qubits a ueber alle Basiszustaende, je n gecacht.
-
-    Haengt nur von n und a ab, nicht vom Zustand und nicht von der Schicht.
-    Die fruehere Fassung baute dafuer bei jedem Aufruf np.indices([2]*n) neu,
-    also n Felder zu 2**n Eintraegen, von denen zwei gebraucht wurden.
-
-    Gespeichert als int8 und nicht als float64: der Eintrag ist +1 oder -1,
-    dafuer genuegt ein Byte statt acht. Bei n = 28 sind das 7 statt 56 GB,
-    und der Cache ist dort nicht mehr der groesste Posten im Speicher.
-    """
-    k = (n, a)
-    if k not in _SIGN_CACHE:
-        bit = (np.arange(2**n) >> (n - 1 - a)) & 1
-        _SIGN_CACHE[k] = (1 - 2 * bit).astype(np.int8)
-    return _SIGN_CACHE[k]
-
 def zz(psi, a, b, g, n):
-    """Identisch zur frueheren Fassung, bitgenau geprueft - nur schneller."""
-    s = _sign(n, a) * _sign(n, b)
-    return psi * (np.cos(g) - 1j*np.sin(g)*s)
+    """Zweiqubit-Phase exp(-i g s_a s_b), ohne jedes Hilfsfeld.
 
-def rx(psi, a, beta, n):
+    Der Faktor nimmt nur zwei Werte an: cos(g) - i sin(g), wo die Bits a und b
+    gleich sind, und cos(g) + i sin(g), wo sie verschieden sind. Welcher wo
+    gilt, muss nicht ausgerechnet werden - es steht in der Form des Zustands.
+    Als fuenfdimensionale Ansicht (links, Bit, Mitte, Bit, rechts) sind die vier
+    Faelle vier Teilwuerfel, und jeder wird mit einem Skalar multipliziert.
+
+    reshape auf einem zusammenhaengenden Feld ist eine Ansicht, keine Kopie.
+    Damit entfaellt beides, was die Vorgaenger gekostet haben: das Feld der
+    Vorzeichen je Qubit (bei n = 30 dreissig Gigabyte) und der komplexe Faktor
+    in voller Groesse als Zwischenergebnis. Es wird nichts angelegt.
+    """
+    c, sn = np.cos(g), np.sin(g)
+    f_eq, f_ne = c - 1j*sn, c + 1j*sn
+    hi, lo = max(n - 1 - a, n - 1 - b), min(n - 1 - a, n - 1 - b)
+    v = psi.reshape(-1, 2, 1 << (hi - lo - 1), 2, 1 << lo)
+    v[:, 0, :, 0, :] *= f_eq
+    v[:, 1, :, 1, :] *= f_eq
+    v[:, 0, :, 1, :] *= f_ne
+    v[:, 1, :, 0, :] *= f_ne
+    return psi
+
+def rx(psi, a, beta, n, cap=1 << 22):
+    """Einqubit-Drehung um x, blockweise und an Ort und Stelle.
+
+    Die vorige Fassung schob die Achse nach vorn und bildete U @ t; das legte
+    den Zustand zweimal in voller Groesse neu an. Hier ist psi.reshape eine
+    Ansicht und keine Kopie, und gerechnet wird ueber den linken Index in
+    Bloecken, so dass die Zwischenergebnisse an cap haengen und nicht an n.
+
+    ACHTUNG, Bitgleichheit: das Matrixprodukt der vorigen Fassung lief ueber
+    BLAS und darf Operationen zusammenfassen; hier stehen Multiplikation und
+    Addition einzeln. Abweichungen in der letzten Stelle sind moeglich und
+    werden im Pruefskript gemessen, nicht angenommen.
+    """
     c, s = np.cos(beta), -1j*np.sin(beta)
-    U = np.array([[c, s], [s, c]])
-    t = np.moveaxis(psi.reshape([2]*n), a, 0).reshape(2, -1)
-    return np.moveaxis((U @ t).reshape([2] + [2]*(n-1)), 0, a).reshape(-1)
+    stride = 1 << (n - 1 - a)
+    v = psi.reshape(-1, 2, stride)               # Ansicht
+    block = max(1, cap // stride)
+    for i in range(0, v.shape[0], block):
+        w = v[i:i + block]
+        x0 = w[:, 0, :].copy()
+        x1 = w[:, 1, :]
+        w[:, 0, :] = c*x0 + s*x1
+        w[:, 1, :] = s*x0 + c*x1
+    return psi
 
 def vn(rho):
     ev = np.linalg.eigvalsh(rho).real
