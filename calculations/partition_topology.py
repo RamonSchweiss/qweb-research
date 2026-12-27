@@ -96,20 +96,19 @@ def _sign(n, a):
     Haengt nur von n und a ab, nicht vom Zustand und nicht von der Schicht.
     Die fruehere Fassung baute dafuer bei jedem Aufruf np.indices([2]*n) neu,
     also n Felder zu 2**n Eintraegen, von denen zwei gebraucht wurden.
+
+    Gespeichert als int8 und nicht als float64: der Eintrag ist +1 oder -1,
+    dafuer genuegt ein Byte statt acht. Bei n = 28 sind das 7 statt 56 GB,
+    und der Cache ist dort nicht mehr der groesste Posten im Speicher.
     """
     k = (n, a)
     if k not in _SIGN_CACHE:
         bit = (np.arange(2**n) >> (n - 1 - a)) & 1
-        _SIGN_CACHE[k] = 1.0 - 2.0 * bit.astype(np.float64)
+        _SIGN_CACHE[k] = (1 - 2 * bit).astype(np.int8)
     return _SIGN_CACHE[k]
 
 def zz(psi, a, b, g, n):
-    """Identisch zur frueheren Fassung, bitgenau geprueft - nur schneller.
-
-    exp(-i g s_a s_b) mit s = +-1 nimmt genau zwei Werte an, laesst sich also
-    als cos(g) - i sin(g) s schreiben und braucht weder Umformung in die
-    [2]*n-Gestalt noch eine Exponentialfunktion ueber 2**n Eintraegen.
-    """
+    """Identisch zur frueheren Fassung, bitgenau geprueft - nur schneller."""
     s = _sign(n, a) * _sign(n, b)
     return psi * (np.cos(g) - 1j*np.sin(g)*s)
 
@@ -258,14 +257,59 @@ def partitions(n):
         _PART_CACHE[n] = np.array(rows)          # (K, n), Eintrag 1 = Teil B
     return _PART_CACHE[n]
 
-def cut_costs(W, S):
-    """Schnittkosten aller Partitionen auf einmal: sum_ab W[a,b] s_a (1-s_b)."""
-    return ((S @ W) * (1.0 - S)).sum(1)
+def cut_costs(W, S, block=1 << 20):
+    """Schnittkosten aller Partitionen: sum_ab W[a,b] s_a (1-s_b).
+
+    Blockweise statt auf einmal. Die fruehere Fassung bildete S @ W und 1.0 - S
+    in voller Groesse, also zweimal so viel wie S selbst - bei n = 30 rund 35 GB
+    an Zwischenergebnissen fuer ein Ergebnis von 0,6 GB. Das Ergebnis ist
+    bitgleich, weil jede Zeile unabhaengig von den anderen gerechnet wird.
+    """
+    out = np.empty(len(S))
+    for i in range(0, len(S), block):
+        s = S[i:i + block]
+        out[i:i + block] = ((s @ W) * (1.0 - s)).sum(1)
+    return out
 
 def cost_table(snaps, n):
     S = partitions(n)
     costs = np.array([cut_costs(W, S) for W in snaps])
     return costs, costs.min(1)
+
+def cost_stream(snaps, n, L0, kg=None):
+    """Dasselbe wie cost_table, nur ohne die Tabelle zu behalten.
+
+    Von den len(snaps) x C(n-1, n/2-1) Kosten werden drei Groessen gebraucht:
+    das Minimum je Schicht, die Spalte der in Schicht L0 besten Partition, und
+    - falls kg gegeben ist - die Spalte der Partition, die der Schaltungsgraph
+    vorschlaegt. Die volle Tabelle waere bei n = 30 rund 59 GB, die drei
+    Groessen sind drei Vektoren der Laenge len(snaps).
+
+    Nicht verwendbar fuer h_mean: das braucht jede Zeile, weil es ueber alle
+    Startschichten mittelt. Abschnitt 1 von main() rechnet h_mean weiterhin mit
+    cost_table, dort bei zwoelf Qubits.
+    """
+    S = partitions(n)
+    L = len(snaps)
+    best = np.empty(L)
+    col_k = np.full(L, np.nan)          # erst ab L0 definiert, davor nie gelesen
+    col_g = np.full(L, np.nan) if kg is not None else None
+    k = None
+    for i, W in enumerate(snaps):
+        c = cut_costs(W, S)
+        best[i] = c.min()
+        if i == L0: k = int(c.argmin())
+        if k is not None: col_k[i] = c[k]
+        if kg is not None: col_g[i] = c[kg]
+    return best, col_k, col_g, k
+
+def life_from_col(best, col_k, L0, tol=TOL):
+    """life_from auf der Spalte statt auf der Tabelle - gleiche Arithmetik."""
+    life = 0
+    for L in range(L0 + 1, len(best)):
+        if best[L] > 1e-12 and (col_k[L] - best[L]) / best[L] > tol: break
+        life += 1
+    return life, (L0 + 1 + life >= len(best))
 
 def life_from(costs, best, L0, tol=TOL):
     """Wie viele Schichten bleibt die in L0 beste Partition brauchbar?
@@ -349,19 +393,22 @@ def trial(name, n, m, seed, depth=DEPTH):
     sq, st = qaoa(n, edges, depth), trotter(n, edges, depth)
     wq, wt = warmup(sq, n), warmup(st, n)
     if wq is None or wt is None: return None
-    cq, bq = cost_table(sq, n)
-    ct, bt = cost_table(st, n)
-    hq, censq = h_start(cq, bq, wq)
-    ht, censt = h_start(ct, bt, wt)
+    # Frage 1: trifft der Schnitt des Graphen den Schnitt der Information?
+    # kg haengt nur am Graphen und steht vor dem Durchlauf fest.
+    kg = int(cut_costs(adjacency(n, edges), partitions(n)).argmin())
+    bq, colq, colg, _ = cost_stream(sq, n, wq, kg)
+    bt, colt, _, _    = cost_stream(st, n, wt)
+    hq, censq = life_from_col(bq, colq, wq)
+    ht, censt = life_from_col(bt, colt, wt)
     rounds = parallel_rounds(edges)
     tl = (rounds * GATE_NS + OVERHEAD_NS) * 1e-9
-    # Frage 1: trifft der Schnitt des Graphen den Schnitt der Information?
-    kg = int(cut_costs(adjacency(n, edges), partitions(n)).argmin())
-    hit = float(np.mean([(cq[L, kg] - bq[L]) / bq[L] <= TOL
-                         for L in range(wq, len(cq)) if bq[L] > 1e-12]))
+    hit = float(np.mean([(colg[L] - bq[L]) / bq[L] <= TOL
+                         for L in range(wq, len(bq)) if bq[L] > 1e-12]))
+    # hq_mean/ht_mean entfallen: in trial berechnet, nirgends gelesen - und sie
+    # allein erzwangen die volle Kostentabelle. Der Vergleich der beiden Masse
+    # steht in Abschnitt 1 von main() und rechnet dort weiter mit h_mean.
     return dict(topology=name, n=n, m=m, rounds=rounds, tl=tl,
                 hq=float(hq), ht=float(ht), cens_q=censq, cens_t=censt,
-                hq_mean=h_mean(cq, bq, wq), ht_mean=h_mean(ct, bt, wt),
                 ratio=ht / hq if hq else np.nan,
                 dq=hq * tl * C / 2, dt=ht * tl * C / 2,
                 graph_cut_hit=hit, **features(n, edges))
