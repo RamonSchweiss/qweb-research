@@ -14,22 +14,48 @@ is recorded as a dated addendum and the original text is left standing.
 Each script is standalone, prints its results, and states which article
 and which figure it belongs to. Nothing is hidden in a library.
 
+## What these run on
+
+An ordinary CPU. No quantum hardware has executed anything in this
+repository. No script contacts a backend, a provider or a cloud service,
+and there is no access token anywhere in it.
+
+Forty of the forty-eight scripts simulate directly with NumPy. The state
+vector is an array, a gate is an operation on that array, and the
+arithmetic is written out in the script rather than called from a
+library — so what a number rests on is visible in the same file that
+prints it.
+
+Where a framework does appear, it does classical work. Four scripts use
+Qiskit for `quantum_info` and for the transpiler, which is circuit
+analysis and routing. Two QDNN scripts use PennyLane on `default.qubit`,
+its local state-vector simulator. One uses the memQ DQC partitioner as an
+optional cross-check.
+
+The practical ceiling is memory. Exact state-vector work with exhaustive
+enumeration of balanced bipartitions runs comfortably to twenty qubits on
+a desktop machine; beyond that memory is what binds, and the state vector
+is the largest single item.
+
+One measurement that would use real hardware is registered and has not
+been run. `designs/design_hardware_horizon_EN.md` asks whether the
+viability horizon measured in noiseless simulation survives on a device.
+If it runs, the raw shot records will be deposited here and this section
+will say so.
+
 ## Requirements
 
 ```
 pip install numpy scipy scikit-learn pennylane
 ```
 
-Four scripts use an optional extra and say so when it is missing rather
+Three scripts use an optional extra and say so when it is missing rather
 than failing: `routed_partition_orbit.py` and `orbit_edge_null.py` need
-`qiskit`, the cross-check at the end of `gate_vs_state_partition.py` needs
-`memq_dqc`, and `qcnn_assembly_check.py` needs `pyflakes`. That last one is
-the extra that matters most: pyflakes is what makes the assembly reject an
-undefined name, so without it the check reports nothing rather than a pass
-it has not earned.
+`qiskit`, and the cross-check at the end of `gate_vs_state_partition.py`
+needs `memq_dqc`.
 
 ```
-pip install qiskit pyflakes
+pip install qiskit
 ```
 
 Otherwise nothing else. The scripts are deliberately plain: no notebooks,
@@ -56,22 +82,6 @@ argument — run it without one and it explains itself.
 about twenty seconds. The study itself is `--run <dataset> <n>` one chunk at
 a time and takes hours; `--report` reads the committed scores and prints the
 verdicts.
-
-`calculations/qcnn_pieces/` holds the seven checked pieces that
-`qcnn_bodyness_core.py` is assembled from, the script in its pre-assembly
-form, and `assemble.py` itself. It is a subdirectory for a reason:
-`run_all.py` globs `calculations/` without recursing, and `assemble.py`
-writes files whose names are the names of committed ones, so the collection
-run must not reach it. `qcnn_assembly_check.py` is the one that may be run,
-and it assembles into a temporary directory instead.
-
-The same subdirectory holds `perm_null_cond4.py` and its two stores, for that
-reason read the other way round: it measures a permutation null by refitting
-the classical arms on permuted labels, which took seven hours, and a
-collection run has no business starting it. `perm_null_cond4.py report` prints
-the stored result in under a second, and re-computes its observed column from
-`qcnn_bodyness_scores_n8_n10.json` rather than quoting it. The printout is
-`designs/perm_null_cond4_output.txt`.
 
 ## What is here
 
@@ -116,13 +126,8 @@ the stored result in under a second, and re-computes its observed column from
 | `basket_grid_sensitivity.py` | What Moves the Baseline | Which half of a crossover does a modelling decision move? The crossover is a budget of oracle calls, not a problem size. Under grid truncation barely the classical half — about ±200 calls against a swing of some 18,000, and the swing itself is the measurement author's estimate, not a run, and not monotonic. Under correlation, the amount the amplitude predicts at 1/√a. A method check against an external measurement, not a QWeb result |
 | `findability.py` | What the Partitioner Stops Solving | Does a real partitioner find the minimum balanced gate cut? Kernighan–Lin reaches the exact optimum in all 21 published graphs and up to n = 24 — at twenty restarts; at one restart it misses two. METIS matches it and then leaves the balanced class from n = 20. The random balanced baseline the literature normalises against sits 119 % above the optimum at n = 10 and keeps rising |
 | `findability_large.py` | What the Partitioner Stops Solving | The same question at n = 26 and n = 28, with a vectorised ground truth that is gated on agreeing exactly with `partition_topology` wherever both run — it did not, on first use, and the partition counts were exact while the contents were wrong. Kernighan–Lin holds the exact zero to n = 28; METIS is off by exactly one vertex at every size, in a share that does not grow with n |
-| `qcnn_control_probe.py` | What a Trainable Circuit Gives Away | Does the registered positive control of the QCNN bodyness study actually work? It does not. The cluster family meant to defeat a weight-2 classifier is classified at 1.000 by it, and one local feature — the mean transverse magnetisation — is enough on both datasets. The replacement proposed in addendum 1 fails worse: random local Z rotations make the two classes identical as ensembles, so no arm can separate them, and the witness that seemed to work had been handed the rotation angles. The control that stands uses local Y rotations at amplitude 0.4, chosen on a criterion declared before the study's own measurement. Registered in [designs/](designs/) with both addenda |
-| `qcnn_bodyness.py` | What a Trainable Circuit Gives Away | What the standard QCNN benchmark can distinguish: a trained QCNN against classical classifiers that see only local Pauli expectations, on transverse-field Ising ground states and on a registered control. The registered budget is complete at n ∈ {8, 10, 12}, 140 draws, and the run voids itself — not on the question it was built to answer but on the control, where the QCNN either solves the task exactly or not at all. Over 300 starts: 210 at exactly 1.000, 90 at chance, none in between, so the arm's noise floor comes out three to five times the registered limit and every comparison there is not evaluable. The positive control is therefore unconfirmable rather than failed. The hypothesis the design named as the convenient one is refuted in the opposite direction: the weight-2 classical arm is separated from the QCNN and sits above it in all sixty draws, at every size — and condition 1 forbids reporting that as a finding. Registered in [designs/](designs/) with five addenda. Each run was committed ahead of the addendum that reacts to it, so the numbers can be read against what was decided afterwards |
-| `qcnn_assembly_check.py` | in progress | Does `qcnn_bodyness_core.py` still come out of its seven source pieces? The module is assembled, not written, and on 15 November the assembly dropped two imports — the file parsed, five gates passed, and all five overnight chunks died at draw 0 hours later. This re-runs the assembly in a temporary directory and compares both of its outputs byte for byte against the committed files. A third of a second, and it never writes into `calculations/` |
-| `hypercube_global_qubits.py` | What a Node Address Decides | Which qubits should be global when one state vector is spread over 2^g nodes, and whether the state has anything to say about it. It has not: the cost of a global set is separable in the chosen qubits, so the rule "take the lowest degree" is exactly optimal — attained in 378 of 378 instances, against an enumeration of every subset. What the state does instead is lead elsewhere. On the undirected family it lands on a different, equally optimal set at no cost at all, and does so more often as the register grows; on the directed family the optimum is not degenerate and every disagreement is paid for, with the price rising with g. The run also reports one of its own registered hypotheses as mis-specified rather than quietly dropping it. Registered in [designs/](designs/) with three addenda, two of which correct the cost model and withdraw a claim about detours — both before the first measurement, and both with the probe that found them committed alongside |
-| `incumbent_wellposed.py` | in progress | Is the incumbent partitioner a property of the problem or of the vertex numbering? It is the numbering. Relabelling the vertices moves the spectral bisection on 11 of 126 graphs — 8 from ties at the median split, broken by vertex index, and 3 from near-degenerate eigenspaces. That is why addendum 5 suspends the published A2.3 figures rather than pinning them to either of the two sets that exist |
-| `migration_cost.py` | in progress | What a re-partition costs when it buys nothing: the mean migration distance inside the set of exactly optimal balanced bipartitions, by enumeration, with no eigensolver and nothing to pin. Three to five ebits per re-solve and never below one swap, on all 188 degenerate graphs. The run also reports one of its own registered hypotheses as mis-specified rather than refuted, and registers no replacement from the same data. Registered in [designs/](designs/) with two addenda |
-| `interconnect_cost.py` | in progress | Does the exactly optimal degree rule of the hypercube proof survive a cost model shaped like a real network? Four declared models, every subset enumerated. Tiering does not break it: under intra- and inter-node links at ratios of 4, 10 and 25 the rule is optimal in all 864 cells, read on the pessimistic side of its own ties. Charging volume rather than distance does break it, at all three register sizes, by a median of one to one and a half communicating gates — the rule reads charges and not adjacency, and gives away exactly the overlap the hypercube's detour repaid. The model built to break it could not, because its declared credit grid is bounded by the integer granularity of the charges, which the run shows rather than argues. Registered in [designs/](designs/) with three addenda; the first run is committed as void beside it, rejected by its own ambiguity bar, with the defect in the registered rule named in the report |
+| `qcnn_control_probe.py` | in progress | Does the registered positive control of the QCNN bodyness study actually work? It does not. The cluster family meant to defeat a weight-2 classifier is classified at 1.000 by it, and one local feature — the mean transverse magnetisation — is enough on both datasets. The replacement proposed in addendum 1 fails worse: random local Z rotations make the two classes identical as ensembles, so no arm can separate them, and the witness that seemed to work had been handed the rotation angles. The control that stands uses local Y rotations at amplitude 0.4, chosen on a criterion declared before the study's own measurement. Registered in [designs/](designs/) with both addenda |
+| `qcnn_bodyness.py` | in progress | What the standard QCNN benchmark can distinguish: a trained QCNN against classical classifiers that see only local Pauli expectations, on transverse-field Ising ground states and on a registered control. The first run voids itself, and not on the question it was built to answer — on the control, where the QCNN either solves the task exactly or not at all, which puts the arm's noise floor past the registered limit. The hypothesis the design named as the convenient one is refuted in the opposite direction: the weight-2 classical arm is separated from the QCNN and sits above it in every one of forty draws. Registered in [designs/](designs/) with its addenda. The run is committed ahead of the addendum that reacts to it, so the numbers can be read against what was decided afterwards |
 
 A dash in the Article column marks a script that checks a published external
 measurement rather than a QWeb article.
@@ -165,10 +170,11 @@ This one is not settled. It belongs to work in progress with Venkateswaran
 Ramamurthy on how much global state information a distributed scheduler
 actually needs. The numbers in it are measurements from a single circuit
 family at ten qubits, and they already tighten a figure quoted elsewhere on
-the site — the scheduling bound in the architecture article assumed a
-200-gate horizon, where this measures a viability time of well under a
-microsecond — and the permissible separation comes out in tens of metres,
-not kilometres.
+the site: the scheduling bound in the architecture article assumed a
+200-gate horizon, where this measures a viability time far shorter. The
+conversion of that time into a permissible separation, which earlier versions
+of this file gave in tens of metres, is withdrawn — see the note under
+`partition_topology.py` below.
 
 Treat it as a record of where the experiment stands, not as a result.
 
@@ -185,10 +191,18 @@ capped, and it moves with a depth nobody chose deliberately. Measured once from
 the start of a circuit long enough not to cap it, the horizon settles, and the
 picture changes in two ways worth knowing:
 
-- the separation between graph structures is a factor of seventeen, not three;
-- the permissible distance is tens of metres for a random interaction graph and
-  around a kilometre for one with clear community structure. The figure quoted
-  elsewhere on the site is the random-graph case, which is the shortest.
+- the separation between graph structures is a factor of seventeen, not three.
+  That factor is in the unit the horizon is measured in, which is layers: about
+  one layer for a random interaction graph and about twenty-one for one with
+  clear community structure. At the four to seven gate rounds a layer costs in
+  these circuits, that is roughly 8 to roughly 110 concurrent gate rounds. The
+  ratio is not the same in the two units, because gate rounds per layer are not
+  constant across the families;
+- every conversion of the horizon into a distance is withdrawn. Earlier versions
+  of this file gave tens of metres for a random interaction graph and around a
+  kilometre for one with community structure. Those figures are retracted along
+  with the five in the article, which states the ground: the conversion assumed
+  that a gate round maps onto a fixed length of fibre.
 
 The numbers in the two earlier scripts are not comparable with this one, and
 where they disagree, this one is the later measurement.
@@ -199,8 +213,8 @@ actually paid - remote gates when a circuit is executed
 (`gate_vs_state_partition.py`), Schmidt dimension when it is simulated
 (`entanglement_horizon.py`) - the partition chosen at the start stays good far
 longer, or never needs to change at all. Until it is clear which cost the
-horizon bounds, read the distances above as a measurement of the proxy, not
-as a limit on a network.
+horizon bounds, read the horizon above as a measurement of the proxy, not as
+a limit on a network.
 
 ## designs/
 
@@ -234,9 +248,6 @@ Calculations check claims; figures draw them.
 | `moving_baseline_figure.py` | What Moves the Baseline | Two panels, one per modelling decision: the truncation estimate with the band the classical side accounts for, and the reported correlation move with an interval that contains zero. Values copied from `calculations/basket_grid_sensitivity.py` with their provenance, caption in the docstring — one SVG |
 | `moving_baseline_teaser.py` | What Moves the Baseline | The teaser image at the head of the article, 1200×628 in the house design. The motif shows the two modelling decisions apart, as the figure does, with three numbers across the panel: one estimate, one ours, one reported. The footer names the source — one SVG |
 | `partitioner_figure.py` | What the Partitioner Stops Solving | Mean gap to the exact minimum balanced gate cut against register size, logarithmic, with a separate rail for the values that are exactly zero — plotting a true zero at a small positive value would be the quiet substitution the article is about. METIS hollow from n = 20, where some of its answers leave the balanced class. Values copied from `calculations/findability.py` and `findability_large.py`, caption in the docstring — one SVG |
-| `architecture_pays_figures.py` | What an Architecture Pays For | Four plates for the keystone article: the ledger of section 02 as three exact balances; the planning horizon of section 06 on a logarithmic axis, with the five distance figures that were withdrawn struck through beneath it; the drift of section 09, plotted as two separate marker sets because a shared mechanism between the two studies is not established and a single curve would assert one; and the two execution models of section 12 side by side, with their currencies. Light palette for the article body, `--dark` for the house teaser palette. Every value quoted from a published article or a committed store, with the source of each named in the docstring — four SVGs |
-| `registered_rule_figures.py` | What a Registered Rule Assumes | One plate for section 08: the two quantities meta-research measures — how vague a registration is, and how far a study departs from its plan — on two axes, with the corner neither of them reaches marked and the four mis-specified rules of the article placed in it. Qualitative axes, and the plate says so; the only quantity on it is the count of four. Light palette for the article body, `--dark` for the house teaser palette — one SVG |
-| `execution_models_figure.py` | Front page, from What an Architecture Pays For §02 and §11–12 | The core thesis on one plate: three execution models and two currencies. One processor as the degenerate case, drawn dimmed because there is no node boundary and nothing to pay; the distributed model paying in ebits and classical bits, where the state has a say; and the amplitude-distributed model with no ebits at all, paying in amplitudes across a boundary, where the circuit's degree sequence decides before the state exists. Every figure and the closed form quoted from a published article. Contrast of the dimmed column measured against both ends of the house gradient and recorded in the docstring. `--dark` for the house palette, `--stacked` for the one-column version a phone can read — two SVGs |
 
 Generated output goes to `figures/out/` and is not tracked. The one exception is
 `qubit_bloch_4_entangled.svg`, which the table above links as a preview.
